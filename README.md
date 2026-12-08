@@ -1,8 +1,11 @@
 # Chunk
 
-Big homework, in small bites. A homework planner built for a teenager with ADHD: put in what's due, split it into small steps, and Chunk spreads the steps over the days before the deadline so Today only ever shows what to do now. Installable web app (PWA), works offline, keeps everything on the device (localStorage). No accounts, ads or tracking.
+Homework and tests, in small bites. A planner built for a teenager with ADHD: put in what's due and when tests are, split it into small steps, and Chunk spreads the steps over the days before the deadline so Today only ever shows what to do now. Installable web app (PWA), works offline, keeps everything on the device (localStorage). No accounts, ads or tracking.
 
 ## What it does
+- **Tests (formatives and summatives):** name, subject, date and the topics on it, each rated No idea / Kinda / Got it. Chunk builds a study plan: weakest topics first, interleaved so each topic comes back on different days, using summaries, flashcards, blurting and practice questions, ending with mixed practice. Summatives start 10 days before, formatives 4 days before, and studying finishes the day before.
+- **Study guide (tap any test):** topic confidence you can update as you go (dropping one to No idea adds more practice), the full plan with dates, and short how-to-study tips. After the test: Went well / Okay / Rough.
+- **Quick homework:** most homework is due in 2 days, so the form starts on a 2-day due date with worksheet steps filled in. Type a name and tap Plan it.
 - **Add homework:** name, subject, due date (one-tap chips or a date picker) and the kind of work (essay, test, project, worksheet, reading, other). Each kind fills in a starter list of small steps with minutes, which she can edit, add to or remove.
 - **Automatic plan:** earliest deadline first; each assignment's steps are spread evenly from today to the day before it's due, skipping her days off and staying under her daily homework time. Missed steps simply move forward; nothing goes red.
 - **Today:** one big "Do this now" card, with the next two steps under it and the rest hidden behind "N more". Tap any step to do it first instead.

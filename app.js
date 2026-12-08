@@ -21,7 +21,7 @@ const WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', '
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtK = k => { const d = parseK(k); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MON[d.getMonth()]; };
 const relK = k => { const n = diffK(todayK(), k); if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n === -1) return 'yesterday'; if (n < 0) return fmtK(k); if (n < 7) return WDL[parseK(k).getDay()]; return fmtK(k); };
-const dueTxt = x => { const n = diffK(todayK(), x.due); return n < 0 ? 'was due ' + relK(x.due) : n === 0 ? 'due today' : n === 1 ? 'due tomorrow' : n < 7 ? 'due ' + WDL[parseK(x.due).getDay()] : 'due ' + fmtK(x.due) + ' (' + n + ' days)'; };
+const dueTxt = x => { const n = diffK(todayK(), x.due); if (x.kind === 'test') return n < 0 ? 'test was ' + relK(x.due) : n === 0 ? 'test today' : n === 1 ? 'test tomorrow' : n < 7 ? 'test on ' + WDL[parseK(x.due).getDay()] : 'test ' + fmtK(x.due) + ' (' + n + ' days)'; return n < 0 ? 'was due ' + relK(x.due) : n === 0 ? 'due today' : n === 1 ? 'due tomorrow' : n < 7 ? 'due ' + WDL[parseK(x.due).getDay()] : 'due ' + fmtK(x.due) + ' (' + n + ' days)'; };
 const minTxt = m => m < 60 ? m + ' min' : (Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''));
 
 /* ---------- state ---------- */
@@ -43,7 +43,9 @@ const left = x => x.steps.filter(s => !s.done);
    If there's no room, steps land on the last day and the assignment is marked tight. */
 let PLAN = { at: {}, tight: new Set(), load: {}, order: [] };
 const isOff = k => S.off.includes(parseK(k).getDay());
-const lastDay = x => { const t0 = todayK(), l = addK(x.due, -S.early); if (l >= t0) return l; return x.due > t0 ? addK(x.due, -1) : t0; };
+const LEAD = { sum: 10, form: 4 };
+const firstDay = x => { const t0 = todayK(); if (x.kind !== 'test') return t0; const f = addK(x.due, -LEAD[x.tk || 'form']); return f > t0 ? f : t0; };
+const lastDay = x => { const t0 = todayK(), l = addK(x.due, x.kind === 'test' ? -1 : -S.early); if (l >= t0) return l; return x.due > t0 ? addK(x.due, -1) : t0; };
 const plan = () => {
   const t0 = todayK(), at = {}, load = {}, tight = new Set();
   const add = (k, m) => { load[k] = (load[k] || 0) + m; };
@@ -55,7 +57,7 @@ const plan = () => {
     if (!todo.length) continue;
     const last = lastDay(x);
     let days = [];
-    for (let k = t0; k <= last; k = addK(k, 1)) if (!isOff(k)) days.push(k);
+    for (let k = firstDay(x); k <= last; k = addK(k, 1)) if (!isOff(k)) days.push(k);
     if (!days.length) days = [last];
     const D = days.length, n = todo.length;
     let prev = 0;
@@ -80,10 +82,37 @@ const TYPES = {
   test: ['Test or exam', [['Find out exactly what’s on it', 10], ['Get all your notes in one place', 10], ['Make flashcards for the first half', 20], ['Make flashcards for the second half', 20], ['Quiz yourself and sort into know / don’t know', 15], ['Do a set of practice questions', 20], ['Redo the ones you got wrong', 15], ['Quick run through the don’t-knows', 10]]],
   project: ['Project or presentation', [['Read the brief and the mark scheme', 10], ['Pick your topic or angle', 10], ['Research, round 1', 20], ['Research, round 2', 20], ['Sketch the plan or layout', 15], ['Make it: part 1', 25], ['Make it: part 2', 25], ['Make it: part 3', 25], ['Finishing touches', 20], ['Check it against the mark scheme', 10]]],
   sheet: ['Worksheet or questions', [['Open it and read every question', 5], ['Do the first half', 20], ['Do the rest', 20], ['Check it and hand in or pack it', 5]]],
-  reading: ['Reading', [['Read part 1', 20], ['Read part 2', 20], ['Read part 3', 20], ['Write down 3 things worth remembering', 10]]],
+  reading: ['Reading', [['Read the first half', 15], ['Read the rest', 15], ['Write down 3 things worth remembering', 5]]],
   other: ['Something else', [['Work out what the first step is', 5], ['Do the first part', 20], ['Do the rest', 20], ['Check it and hand in', 5]]],
 };
 const mkSteps = type => TYPES[type][1].map(([t, min]) => ({ id: uid(), t, min, done: false }));
+
+/* ---------- tests: formatives and summatives ----------
+   Each topic gets study sessions by how well she knows it (weakest first), interleaved across topics
+   so the same topic comes back on different days (spacing), ending with mixed practice. */
+const TK = { sum: 'Summative', form: 'Formative' };
+const CONF = ['No idea', 'Kinda', 'Got it'];
+const TECH = {
+  sum: t => [`Make a one-page summary of ${t}`, 20],
+  cards: t => [`Make flashcards for ${t}`, 15],
+  blurt: t => [`Blurt ${t}: write everything you remember, then check your notes`, 15],
+  prac: (t, tk) => [`Practice questions on ${t}`, tk === 'sum' ? 20 : 15],
+};
+const ROUTE = { sum: [['sum', 'cards', 'blurt', 'prac'], ['cards', 'blurt', 'prac'], ['blurt', 'prac']], form: [['cards', 'blurt', 'prac'], ['blurt', 'prac'], ['prac']] };
+const FINAL = { sum: [['Mixed practice: a past paper or mock questions on everything', 30], ['Flashcard run-through, all topics', 15]], form: [['Quick quiz on everything, out loud or on paper', 10]] };
+const GENERIC = { sum: TYPES.test[1], form: [['Find out exactly what’s on it', 5], ['Flashcards or notes on the main ideas', 15], ['Quiz yourself and redo what you got wrong', 15]] };
+const techStep = (k, tp, tk) => { const [t, min] = TECH[k](tp.t, tk); return { id: uid(), t, min, done: false, tp: tp.id, k }; };
+const topicSteps = (topics, tk) => {
+  const out = [], sorted = topics.slice().sort((a, b) => a.conf - b.conf), R = ROUTE[tk];
+  const max = Math.max(0, ...sorted.map(tp => R[tp.conf].length));
+  for (let r = 0; r < max; r++) for (const tp of sorted) if (R[tp.conf][r]) out.push(techStep(R[tp.conf][r], tp, tk));
+  return out;
+};
+const mkStudy = (topics, tk) => topics.length ? [...topicSteps(topics, tk), ...FINAL[tk].map(([t, min]) => ({ id: uid(), t, min, done: false, fin: true }))] : GENERIC[tk].map(([t, min]) => ({ id: uid(), t, min, done: false }));
+const insertBeforeFinal = (x, steps) => { let i = x.steps.findIndex(s => s.fin && !s.done); if (i < 0) i = x.steps.length; x.steps.splice(i, 0, ...steps); };
+const moreOn = (x, tp) => { if (x.steps.filter(s => s.tp === tp.id && !s.done).length >= 2) return false; insertBeforeFinal(x, ['blurt', 'prac'].map(k => techStep(k, tp, x.tk))); return true; };
+const RES = { good: 'Went well', ok: 'Okay', rough: 'Rough' };
+const resBtns = x => `<div class="row">${Object.entries(RES).map(([k, n]) => `<button type="button" class="btn line" data-act="tres" data-id="${x.id}" data-v="${k}">${n}</button>`).join('')}</div>`;
 
 /* ---------- icons ---------- */
 const svg = (d, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -153,8 +182,16 @@ const handIn = id => {
   toast(`${x.title}: handed in.`, () => restore(b));
 };
 
+const testDone = (id, r) => {
+  const x = T(id); if (!x) return;
+  const b = snap();
+  x.st = 'done'; x.doneAt = todayK(); x.res = r;
+  save(); closeSheet(); if (r === 'good') burst(40);
+  toast(r === 'good' ? 'Nice. The studying paid off.' : r === 'ok' ? 'Okay is okay. It’s done.' : 'That’s rough. Worth asking the teacher what to go over before the next one.', () => restore(b));
+};
+
 /* ---------- render ---------- */
-const TABS = [['today', 'Today', I.now], ['week', 'Week', I.week], ['all', 'Homework', I.stack]];
+const TABS = [['today', 'Today', I.now], ['week', 'Week', I.week], ['all', 'All', I.stack]];
 const applyTheme = () => { if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; };
 const greet = () => { const h = new Date().getHours(); const g = h < 5 ? 'Still up?' : h < 12 ? 'Morning' : h < 18 ? 'Hey' : 'Evening'; return S.name ? g + (g.endsWith('?') ? '' : ', ' + S.name) : g; };
 
@@ -171,7 +208,7 @@ const renderWelcome = () => {
   $('#tabs').hidden = true; $('#fab').hidden = true; $('#top').innerHTML = '';
   $('#scr').innerHTML = `<div class="welcome">
   <div class="logo"><i><b></b><b></b><b></b><b></b></i>Chunk</div>
-  <p class="lede">Big homework, in small bites. Put in what’s due, split it into small steps, and Chunk spreads them out so you only see what to do today.</p>
+  <p class="lede">Homework and tests, in small bites. Add what’s due and when your tests are. Chunk turns them into small steps and spreads them out, so you only see what to do today.</p>
   ${GIFT_NOTE ? `<div class="gift">${esc(GIFT_NOTE)}</div>` : ''}
   <label class="lab" for="w-name">What should it call you?</label>
   <input id="w-name" class="inp" data-s="name" autocomplete="given-name" maxlength="30" value="${esc(S.name)}" placeholder="Your name (optional)">
@@ -180,7 +217,7 @@ const renderWelcome = () => {
   <div class="lab">Any days off? <span class="mut">No homework gets planned on these.</span></div>
   <div class="chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" class="chip" data-act="woff" data-v="${d}" aria-pressed="${S.off.includes(d)}">${WD[d]}</button>`).join('')}</div>
   <div style="display:grid;gap:10px;margin-top:28px">
-    <button type="button" class="btn wide" data-act="start">Add my first homework</button>
+    <button type="button" class="btn wide" data-act="start">Add my first thing</button>
     <button type="button" class="btn line wide" data-act="examples">Look around with examples first</button>
   </div>
   <p class="mut small" style="margin-top:18px">Everything stays on this phone. No account, no ads, nobody else can see it.</p></div>`;
@@ -191,7 +228,7 @@ const nowCard = ({ x, s, i }) => `<section class="now" aria-label="Do this now">
   <p class="nowT">${esc(s.t)}</p>
   <div class="meta">${sj(x.subj)}<span>${esc(x.title)}</span><span>Step ${i + 1} of ${x.steps.length}</span><span class="due">${dueTxt(x)}</span></div>
   <div class="row"><button type="button" class="btn" data-act="timer" data-sid="${s.id}">${I.play}Start ${s.min} min</button><button type="button" class="btn ok" data-act="done" data-sid="${s.id}">${I.check}Done</button></div>
-  <div class="row2"><button type="button" class="link" data-act="split" data-sid="${s.id}">Too big? Split it</button><button type="button" class="link" data-act="nottoday" data-sid="${s.id}">Not today</button><button type="button" class="link" data-act="open" data-id="${x.id}">See all steps</button></div>
+  <div class="row2"><button type="button" class="link" data-act="split" data-sid="${s.id}">Too big? Split it</button><button type="button" class="link" data-act="nottoday" data-sid="${s.id}">Not today</button><button type="button" class="link" data-act="open" data-id="${x.id}">${x.kind === 'test' ? 'Study guide' : 'See all steps'}</button></div>
 </section>`;
 const stepRow = ({ x, s }, mode) => `<li class="item${s.done ? ' done' : ''}">
   <button type="button" class="ck${s.done ? ' on' : ''}" data-act="${s.done ? 'undo' : 'done'}" data-sid="${s.id}" aria-label="${s.done ? 'Not done yet' : 'Mark done'}">${I.check}</button>
@@ -206,10 +243,15 @@ const renderToday = () => {
   let h = '';
   const open = S.tasks.filter(x => x.st === 'open');
   // overdue first: things whose due date has passed
-  for (const x of open.filter(x => x.due < t0)) h += `<div class="note"><b class="h">${esc(x.title)} ${dueTxt(x)}</b><p>${left(x).length ? `${left(x).length} step${left(x).length > 1 ? 's' : ''} left. Did you get an extension, or is it handed in?` : 'All steps done. Did you hand it in?'}</p>
+  for (const x of open.filter(x => x.kind === 'test' && x.due <= t0)) h += `<div class="note calm"><b class="h">${x.due === t0 ? `${TK[x.tk]} today: ${esc(x.title)}` : `How did ${esc(x.title)} go?`}</b><p>${x.due === t0 ? 'Good luck. Afterwards, tap how it went.' : 'Tap one to take it off your list.'}</p>${resBtns(x)}</div>`;
+  for (const x of open.filter(x => x.kind !== 'test' && x.due < t0)) h += `<div class="note"><b class="h">${esc(x.title)} ${dueTxt(x)}</b><p>${left(x).length ? `${left(x).length} step${left(x).length > 1 ? 's' : ''} left. Did you get an extension, or is it handed in?` : 'All steps done. Did you hand it in?'}</p>
     <div class="row"><button type="button" class="btn ok" data-act="handin" data-id="${x.id}">Handed in</button><button type="button" class="btn line" data-act="open" data-id="${x.id}">Change due date</button></div></div>`;
   // hand-in reminders: due today or tomorrow
-  for (const x of open.filter(x => x.due >= t0 && diffK(t0, x.due) <= 1)) {
+  for (const x of open.filter(x => x.kind === 'test' && diffK(t0, x.due) === 1)) {
+    if (!left(x).length) h += `<div class="note good"><b class="h">${TK[x.tk]} tomorrow: ${esc(x.title)}</b><p>You’ve done the work. Pack what you need, then sleep. Sleep is when it sticks.</p></div>`;
+    else h += `<div class="note"><b class="h">${TK[x.tk]} tomorrow: ${esc(x.title)}</b><p>${left(x).length} study session${left(x).length > 1 ? 's' : ''} left. Start with the topics you marked “No idea”, and stop at a sensible time. Sleep helps more than cramming.</p></div>`;
+  }
+  for (const x of open.filter(x => x.kind !== 'test' && x.due >= t0 && diffK(t0, x.due) <= 1)) {
     if (!left(x).length && x.bag !== x.due) h += `<div class="note good"><b class="h">Hand in ${relK(x.due)}: ${esc(x.title)}</b><p>All steps done. Is it packed or uploaded?</p><div class="row"><button type="button" class="btn ok" data-act="bag" data-id="${x.id}">It’s ready</button><button type="button" class="btn line" data-act="handin" data-id="${x.id}">Already handed in</button></div></div>`;
     else if (left(x).length && PLAN.tight.has(x.id)) h += `<div class="note"><b class="h">${esc(x.title)} is ${dueTxt(x)}</b><p>${left(x).length} steps left, about ${minTxt(left(x).reduce((a, s) => a + s.min, 0))}. Do what you can. If it won’t all fit, asking the teacher today is better than tomorrow.</p></div>`;
   }
@@ -227,7 +269,7 @@ const renderToday = () => {
     h += `<div class="clear"><div class="disp">${done.length ? 'That’s today done.' : 'Nothing for today.'}</div><p class="mut">${done.length ? 'You can stop here. Everything else is planned for later days.' : 'Everything is planned for later days. Enjoy it.'}</p>
       ${next ? `<button type="button" class="btn soft" data-act="pull" data-sid="${next.s.id}">Get ahead: ${esc(next.s.t)}</button>` : ''}</div>`;
   } else {
-    h += `<div class="clear" style="background:var(--priSoft)"><div class="disp" style="color:var(--pri)">No homework in here yet.</div><p class="mut">Add what’s due and when. Chunk will split it up and plan it.</p><button type="button" class="btn" data-act="add">Add homework</button></div>`;
+    h += `<div class="clear" style="background:var(--priSoft)"><div class="disp" style="color:var(--pri)">No homework in here yet.</div><p class="mut">Add what’s due, or a test that’s coming up. Chunk will split it up and plan it.</p><button type="button" class="btn" data-act="add">Add homework or a test</button></div>`;
   }
   if (done.length) {
     h += `<h3>Done today (${done.length})</h3>`;
@@ -247,7 +289,7 @@ const renderWeek = () => {
     const name = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : WDL[parseK(k).getDay()];
     h += `<section class="day"><div class="dayh"><b>${name} <span class="mut" style="font-family:var(--body);font-size:14px;font-weight:400">${parseK(k).getDate()} ${MON[parseK(k).getMonth()]}</span></b><span>${isOff(k) && !load ? 'Day off' : load ? minTxt(load) : ''}</span></div>`;
     if (load) h += `<div class="bar load${load > S.cap ? ' over' : ''}"><i style="width:${Math.min(100, load / S.cap * 100)}%"></i></div>`;
-    if (dues.length) h += `<div class="chips" style="margin-bottom:8px">${dues.map(x => `<button type="button" class="pill" style="border:0" data-act="open" data-id="${x.id}">Due: ${esc(x.title)}</button>`).join('')}</div>`;
+    if (dues.length) h += `<div class="chips" style="margin-bottom:8px">${dues.map(x => `<button type="button" class="pill${x.kind === 'test' ? ' ex' : ''}" style="border:0" data-act="open" data-id="${x.id}">${x.kind === 'test' ? TK[x.tk] : 'Due'}: ${esc(x.title)}</button>`).join('')}</div>`;
     if (steps.length || dn.length) h += `<ul>${dn.map(({ x, s }) => `<li class="dn"><span class="dot" style="background:${subjColor(x.subj)}"></span><span>${esc(s.t)}</span></li>`).join('')}${steps.map(({ x, s }) => `<li><span class="dot" style="background:${subjColor(x.subj)}"></span><span>${esc(s.t)} <small>${esc(x.title)} · ${s.min}m</small></span></li>`).join('')}</ul>`;
     else if (!dues.length) h += `<div class="off">${isOff(k) ? 'Nothing planned. Rest.' : 'Nothing planned.'}</div>`;
     h += '</section>';
@@ -260,6 +302,10 @@ const renderWeek = () => {
 const hwCard = x => {
   const n = x.steps.length, d = n - left(x).length, pct = n ? d / n * 100 : 0;
   const tight = PLAN.tight.has(x.id);
+  if (x.kind === 'test') { const f = firstDay(x), t0 = todayK();
+    return `<button type="button" class="hw" data-act="open" data-id="${x.id}"><div class="t">${esc(x.title)}</div>
+  <div class="m">${sj(x.subj)}<span class="pill ex">${TK[x.tk]}</span><span class="due">${dueTxt(x)}</span>${x.ex ? '<span class="pill ex">Example</span>' : ''}${tight ? '<span class="pill">Tight</span>' : ''}</div>
+  <div class="bar"><i style="width:${pct}%"></i></div><div class="p"><span>${d} of ${n} study sessions</span><span>${f > t0 ? 'Starts ' + relK(f) : (x.topics || []).length + ' topic' + ((x.topics || []).length === 1 ? '' : 's')}</span></div></button>`; }
   return `<button type="button" class="hw" data-act="open" data-id="${x.id}"><div class="t">${esc(x.title)}</div>
   <div class="m">${sj(x.subj)}<span class="due">${dueTxt(x)}</span>${x.ex ? '<span class="pill ex">Example</span>' : ''}${tight ? '<span class="pill">Tight</span>' : ''}${x.st === 'open' && n && d === n ? '<span class="pill ok">Ready to hand in</span>' : ''}</div>
   <div class="bar"><i style="width:${pct}%"></i></div><div class="p"><span>${d} of ${n} steps</span><span>${minTxt(left(x).reduce((a, s) => a + s.min, 0))} left</span></div></button>`;
@@ -267,14 +313,17 @@ const hwCard = x => {
 let showHanded = false;
 const renderAll = () => {
   const open = PLAN.order, gone = S.tasks.filter(x => x.st === 'done').sort((a, b) => a.doneAt < b.doneAt ? 1 : -1);
-  head('Homework', open.length ? `${open.length} on the go` : 'Nothing due');
+  head('Everything', open.length ? `${open.length} on the go` : 'Nothing due');
   let h = '';
   if (S.tasks.some(x => x.ex)) h += `<div class="note calm"><b class="h">These are examples</b><p>Have a poke around. Clear them when you’re ready to add your own.</p><div class="row"><button type="button" class="btn" data-act="clearex">Clear examples</button></div></div>`;
   if (open.some(x => PLAN.tight.has(x.id))) h += `<div class="note"><b class="h">Some of this is tight</b><p>There’s more to do than fits in your days before it’s due. Options: do an extra step on a free day, make some steps shorter, or ask the teacher early.</p></div>`;
-  h += open.length ? open.map(hwCard).join('') : `<div class="clear"><div class="disp">All clear.</div><p class="mut">Nothing due. Tap Homework to add something.</p></div>`;
+  const tests = open.filter(x => x.kind === 'test'), hws = open.filter(x => x.kind !== 'test');
+  if (tests.length) h += `<h3>Tests</h3>` + tests.map(hwCard).join('');
+  if (hws.length) h += `<h3>Homework</h3>` + hws.map(hwCard).join('');
+  if (!open.length) h += `<div class="clear"><div class="disp">All clear.</div><p class="mut">Nothing due. Tap Add to put something in.</p></div>`;
   if (gone.length) {
-    h += `<h3>Handed in (${gone.length})</h3>`;
-    h += showHanded ? `<ul class="list">${gone.map(x => `<li class="item done"><span class="ck on">${I.check}</span><button type="button" class="tx" data-act="open" data-id="${x.id}"><b>${esc(x.title)}</b><span>${esc(x.subj)} · ${x.doneAt ? fmtK(x.doneAt) : ''}</span></button></li>`).join('')}</ul>` : `<button type="button" class="more" data-act="showhanded">Show</button>`;
+    h += `<h3>Finished (${gone.length})</h3>`;
+    h += showHanded ? `<ul class="list">${gone.map(x => `<li class="item done"><span class="ck on">${I.check}</span><button type="button" class="tx" data-act="open" data-id="${x.id}"><b>${esc(x.title)}</b><span>${esc(x.subj)} · ${x.doneAt ? fmtK(x.doneAt) : ''}${x.res ? ' · ' + RES[x.res] : ''}</span></button></li>`).join('')}</ul>` : `<button type="button" class="more" data-act="showhanded">Show</button>`;
   }
   $('#scr').innerHTML = h;
 };
@@ -286,7 +335,7 @@ const closeSheet = () => { $('#sheet').classList.remove('open'); $('#sheetIn').i
 // add / edit homework
 let draft = null;
 const MINS = [5, 10, 15, 20, 25, 30, 45];
-const newDraft = () => ({ id: null, title: '', subj: S.subjects[0] || 'Other', due: '', type: null, steps: [], edited: false });
+const newDraft = () => ({ id: null, title: '', subj: S.subjects[0] || 'Other', due: addK(todayK(), 2), type: 'sheet', steps: mkSteps('sheet'), edited: false });
 const editDraft = x => ({ id: x.id, title: x.title, subj: x.subj, due: x.due, type: x.type, steps: x.steps.map(s => Object.assign({}, s)), st: x.st, ex: x.ex });
 const previewTxt = d => {
   const steps = d.steps.filter(s => s.t.trim() && !s.done);
@@ -322,8 +371,7 @@ const saveDraft = () => {
   d.title = d.title.trim();
   if (!d.title) return formSheet('Give it a name first.');
   if (!d.due) return formSheet('Pick a due date.');
-  if (!d.type && !d.id && !d.steps.length) return formSheet('Pick what kind of homework it is, so it can suggest steps.');
-  let steps = d.steps.filter(s => s.t.trim()).map(s => Object.assign(s, { t: s.t.trim() }));
+    let steps = d.steps.filter(s => s.t.trim()).map(s => Object.assign(s, { t: s.t.trim() }));
   if (!steps.length) steps = [{ id: uid(), t: 'Do it', min: 20, done: false }];
   const x = d.id ? T(d.id) : { id: uid(), c: Date.now(), st: 'open' };
   Object.assign(x, { title: d.title, subj: d.subj, due: d.due, type: d.type || x.type || 'other', steps });
@@ -425,11 +473,15 @@ const closeTimer = () => { stopTimer(); $('#focus').classList.remove('open'); $(
 /* ---------- examples ---------- */
 const loadExamples = () => {
   const t0 = todayK(), wk = n => { let k = addK(t0, n); while ([0, 6].includes(parseK(k).getDay())) k = addK(k, 1); return k; }, st = (type, n) => mkSteps(type).map((s, i) => Object.assign(s, i < n ? { done: true, at: addK(t0, -1) } : {}));
+  const tp = (t, conf) => ({ id: uid(), t, conf });
+  const chem = [tp('Ionic bonding', 1), tp('Covalent bonding', 0), tp('Metallic bonding', 2), tp('Properties of each type', 0)];
+  const span = [tp('Food and drink words', 1), tp('Ordering in a café', 0)];
+  const chemSteps = mkStudy(chem, 'sum'); chemSteps[0].done = true; chemSteps[0].at = addK(t0, -1);
   S.tasks.push(
-    { id: uid(), c: Date.now(), st: 'open', ex: true, title: 'Macbeth essay', subj: 'English', due: wk(9), type: 'essay', steps: st('essay', 2) },
-    { id: uid(), c: Date.now() + 1, st: 'open', ex: true, title: 'Chemistry test: bonding', subj: 'Science', due: wk(5), type: 'test', steps: st('test', 1) },
-    { id: uid(), c: Date.now() + 2, st: 'open', ex: true, title: 'Algebra worksheet 4B', subj: 'Maths', due: wk(2), type: 'sheet', steps: st('sheet', 0) },
-    { id: uid(), c: Date.now() + 3, st: 'open', ex: true, title: 'History poster: Cold War', subj: 'History', due: wk(14), type: 'project', steps: st('project', 0) },
+    { id: uid(), c: Date.now(), st: 'open', ex: true, title: 'Algebra worksheet 4B', subj: 'Maths', due: wk(2), type: 'sheet', steps: st('sheet', 0) },
+    { id: uid(), c: Date.now() + 1, st: 'open', ex: true, title: 'Read Of Mice and Men, chapter 3', subj: 'English', due: wk(2), type: 'reading', steps: st('reading', 0) },
+    { id: uid(), c: Date.now() + 2, st: 'open', ex: true, kind: 'test', tk: 'sum', title: 'Chemistry: bonding', subj: 'Science', due: wk(8), topics: chem, steps: chemSteps },
+    { id: uid(), c: Date.now() + 3, st: 'open', ex: true, kind: 'test', tk: 'form', title: 'Spanish vocab: food', subj: 'Languages', due: wk(3), topics: span, steps: mkStudy(span, 'form') },
   );
 };
 
@@ -438,10 +490,22 @@ const ACT = {
   tab: v => { S.tab = v; showMore = false; save(); render(); window.scrollTo(0, 0); },
   wcap: v => { S.cap = +v; save(); render(); },
   woff: v => { v = +v; S.off = S.off.includes(v) ? S.off.filter(d => d !== v) : [...S.off, v]; save(); render(); },
-  start: () => { S.name = $('#w-name').value.trim(); S.onboarded = true; save(); render(); openAdd(); },
+  start: () => { S.name = $('#w-name').value.trim(); S.onboarded = true; save(); render(); addSheet(); },
   examples: () => { S.name = $('#w-name').value.trim(); S.onboarded = true; loadExamples(); save(); render(); },
   clearex: () => { const b = snap(); S.tasks = S.tasks.filter(x => !x.ex); save(); render(); toast('Examples cleared.', () => restore(b)); },
-  add: () => openAdd(),
+  add: () => addSheet(),
+  addhw: () => openAdd(),
+  addtest: () => { draft = testDraft(); testSheet(); setTimeout(() => $('#t-title')?.focus(), 60); },
+  ttk: v => { draft.tk = v; testSheet(); },
+  tconf: (v, b) => { const [i, j] = v.split(':').map(Number); draft.topics[i].conf = j; b.parentNode.querySelectorAll('button').forEach(c => c.setAttribute('aria-pressed', c === b)); $('#f-prev').textContent = testPreview(draft); },
+  tadd: () => { draft.topics.push({ id: uid(), t: '', conf: 1 }); testSheet(); const i = draft.topics.length - 1; setTimeout(() => $('#t-p' + i)?.focus(), 30); },
+  tdel: v => { draft.topics.splice(+v, 1); testSheet(); },
+  tsave: () => saveTest(),
+  tedit: (v, b) => { const x = T(b.dataset.id); if (x) { draft = testDraft(x); testSheet(); } },
+  tres: (v, b) => testDone(b.dataset.id, v),
+  gconf: (v, b) => setConf(b.dataset.id, ...v.split(':')),
+  gdone: (v, b) => { doneStep(b.dataset.sid); guideSheet(b.dataset.id); },
+  gundo: (v, b) => { undoStep(b.dataset.sid); guideSheet(b.dataset.id); },
   done: (v, b) => doneStep(b.dataset.sid),
   undo: (v, b) => undoStep(b.dataset.sid),
   pick: (v, b) => { cur = b.dataset.sid; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
@@ -455,12 +519,12 @@ const ACT = {
   bag: (v, b) => { const x = T(b.dataset.id); if (x) { x.bag = x.due; save(); render(); toast('Nice. Don’t forget it.'); } },
   handin: (v, b) => handIn(b.dataset.id),
   reopen: (v, b) => { const x = T(b.dataset.id); if (x) { x.st = 'open'; x.doneAt = null; save(); closeSheet(); toast('Back on the list.'); } },
-  open: (v, b) => { const id = b.dataset.id || findStep(b.dataset.sid)?.x.id; const x = T(id); if (x) { draft = editDraft(x); formSheet(); } },
+  open: (v, b) => { const id = b.dataset.id || findStep(b.dataset.sid)?.x.id; const x = T(id); if (x) { if (x.kind === 'test') guideSheet(x.id); else { draft = editDraft(x); formSheet(); } } },
   close: () => closeSheet(),
   settings: () => settingsSheet(),
   // form
-  fsubj: v => { draft.subj = v; formSheet(); },
-  fdue: v => { draft.due = v; formSheet(); },
+  fsubj: v => { draft.subj = v; reform(); },
+  fdue: v => { draft.due = v; reform(); },
   ftype: v => { draft.type = v; if (!draft.edited) draft.steps = mkSteps(v); formSheet(); },
   fmin: (v, b) => { const s = draft.steps[+v]; s.min = MINS[(MINS.indexOf(s.min) + 1) % MINS.length] || 20; b.textContent = s.min + 'm'; draft.edited = true; $('#f-prev').textContent = previewTxt(draft); },
   fdel: v => { draft.steps.splice(+v, 1); draft.edited = true; formSheet(); },
@@ -488,6 +552,94 @@ const ACT = {
   tmdone: () => { const sid = TM?.sid; closeTimer(); if (sid) doneStep(sid); },
   tmstop: () => closeTimer(),
 };
+const reform = () => draft.kind === 'test' ? testSheet() : formSheet();
+const addSheet = () => sheet(`<h2>Add something</h2><div class="pick">
+  <button type="button" class="tkb" data-act="addhw"><b>Homework</b><span>Worksheets, reading, anything with a due date.</span></button>
+  <button type="button" class="tkb" data-act="addtest"><b>Test or quiz</b><span>A formative or a summative. You get a study plan and a study guide.</span></button></div>`);
+const testDraft = x => x ? { kind: 'test', id: x.id, title: x.title, subj: x.subj, due: x.due, tk: x.tk, topics: (x.topics || []).map(t => Object.assign({}, t)) }
+  : { kind: 'test', id: null, title: '', subj: S.subjects[0] || 'Other', due: '', tk: 'form', topics: [{ id: uid(), t: '', conf: 1 }, { id: uid(), t: '', conf: 1 }] };
+const testPreview = d => {
+  if (!d.due) return '';
+  const steps = mkStudy(d.topics.filter(t => t.t.trim()), d.tk), mins = steps.reduce((a, s) => a + s.min, 0), f = firstDay(d), l = lastDay(d);
+  return `${steps.length} study sessions, about ${minTxt(mins)} in total, ${f === l ? 'all ' + relK(f) : 'from ' + relK(f) + ' to ' + relK(l)}.`;
+};
+const testSheet = (err = '') => {
+  const d = draft, isNew = !d.id, t0 = todayK();
+  const dues = [1, 2, 3, 4, 5, 6, 7].map(n => { const k = addK(t0, n); return [k, n === 1 ? 'Tomorrow' : n === 7 ? 'Next ' + WD[parseK(k).getDay()] : WD[parseK(k).getDay()]]; });
+  sheet(`<h2>${isNew ? 'New test' : 'Edit test'}</h2>
+  <div class="lab">Which kind?</div>
+  <div class="pick">${['form', 'sum'].map(k => `<button type="button" class="tkb" data-act="ttk" data-v="${k}" aria-pressed="${d.tk === k}"><b>${TK[k]}</b><span>${k === 'sum' ? 'The big one at the end of a unit. Studying starts 10 days before.' : 'A smaller check or quiz. Studying starts 4 days before.'}</span></button>`).join('')}</div>
+  <label class="lab" for="t-title">What’s it on?</label>
+  <input id="t-title" class="inp" data-f="title" maxlength="80" value="${esc(d.title)}" placeholder="e.g. Chemistry: bonding">
+  <div class="lab">Subject</div>
+  <div class="chips">${S.subjects.map(n => `<button type="button" class="chip" data-act="fsubj" data-v="${esc(n)}" aria-pressed="${d.subj === n}"><span class="dot" style="background:${subjColor(n)}"></span>${esc(n)}</button>`).join('')}</div>
+  <div class="lab">When is it?</div>
+  <div class="chips">${dues.map(([k, n]) => `<button type="button" class="chip" data-act="fdue" data-v="${k}" aria-pressed="${d.due === k}">${n}</button>`).join('')}</div>
+  <input id="t-due" type="date" class="inp date" data-f="due" value="${d.due}" aria-label="Test date">
+  <div class="lab">Topics <span class="mut">What’s on it, and how well do you know each one? Not sure what’s on it? Leave these empty and the first step is finding out.</span></div>
+  <ol class="tps">${d.topics.map((tp, i) => `<li><div class="tprow"><input class="inp" id="t-p${i}" data-ft="${i}" value="${esc(tp.t)}" maxlength="60" placeholder="Topic ${i + 1}"><button type="button" class="rm" data-act="tdel" data-v="${i}" aria-label="Remove topic">${I.x}</button></div>
+    <div class="conf" role="group" aria-label="How well do you know it?">${CONF.map((c, j) => `<button type="button" class="c${j}" data-act="tconf" data-v="${i}:${j}" aria-pressed="${tp.conf === j}">${c}</button>`).join('')}</div></li>`).join('')}</ol>
+  <button type="button" class="link" data-act="tadd" style="margin-top:6px;margin-left:-10px">+ Add a topic</button>
+  <p class="preview" id="f-prev">${testPreview(d)}</p>
+  ${err ? `<p class="err" role="alert">${err}</p>` : ''}
+  <button type="button" class="btn wide" data-act="tsave">${isNew ? 'Make my study plan' : 'Save'}</button>
+  ${!isNew ? `<div class="row" style="margin-top:14px;justify-content:flex-end"><button type="button" class="link warn" data-act="fdelete" data-id="${d.id}">Delete</button></div>` : ''}`);
+};
+const saveTest = () => {
+  const d = draft; d.title = d.title.trim();
+  if (!d.title) return testSheet('Give it a name first, like “Chemistry: bonding”.');
+  if (!d.due) return testSheet('When is the test?');
+  const topics = d.topics.map(t => Object.assign(t, { t: t.t.trim() })).filter(t => t.t);
+  let x = d.id ? T(d.id) : null;
+  if (!x) { x = { id: uid(), c: Date.now(), st: 'open', kind: 'test', steps: [] }; S.tasks.push(x); }
+  const old = x.topics || [], oldTk = x.tk, isNew = !d.id;
+  Object.assign(x, { title: d.title, subj: d.subj, due: d.due, tk: d.tk, topics });
+  if (isNew || !old.length || oldTk !== d.tk) x.steps = [...x.steps.filter(s => s.done), ...mkStudy(topics, d.tk)];
+  else {
+    const keep = new Set(topics.map(t => t.id));
+    x.steps = x.steps.filter(s => s.done || !s.tp || keep.has(s.tp));
+    const added = topics.filter(t => !old.some(o => o.id === t.id));
+    if (added.length) insertBeforeFinal(x, topicSteps(added, d.tk));
+    for (const t of topics) { const o = old.find(o => o.id === t.id); if (o && t.conf < o.conf) moreOn(x, t); }
+  }
+  save(); closeSheet();
+  const f = firstDay(x);
+  toast(isNew ? (f > todayK() ? `Planned. Studying starts ${relK(f)}.` : 'Planned. First session is today.') : 'Saved. Plan updated.');
+};
+const setConf = (id, tpid, c) => {
+  const x = T(id), tp = x?.topics?.find(t => t.id === tpid); if (!tp) return;
+  c = +c; const was = tp.conf; tp.conf = c;
+  const added = c < was && moreOn(x, tp);
+  save(); render(); guideSheet(id);
+  toast(added ? `Added 2 more sessions on ${tp.t}.` : c === 2 ? 'Nice. Keep the practice sessions, they make it stick.' : 'Updated.');
+};
+const STUDY_TIPS = [
+  ['Blurting', 'Close your notes and write everything you remember. Then open them and fill the gaps in a different colour. The gaps are what to study next.'],
+  ['Flashcards', 'Question on the front, answer on the back. Sort them into “know” and “don’t know”, and only go again on the don’t-knows.'],
+  ['Practice questions', 'The closest thing to the real test. Do them, mark them, and redo the wrong ones a day later.'],
+  ['Little and often', 'Three 15 minute sessions on different days beat one 45 minute cram. That’s why your plan is spread out and mixes topics.'],
+  ['The night before', 'A quick flashcard run, pack your bag, then sleep. Sleep is when it sticks.'],
+];
+const guideSheet = id => {
+  plan(); const x = T(id); if (!x) return;
+  const t0 = todayK(), n = x.steps.length, d = n - left(x).length, f = firstDay(x), topics = x.topics || [];
+  const cap = k => k.charAt(0).toUpperCase() + k.slice(1);
+  const tpRow = tp => { const st = x.steps.filter(s => s.tp === tp.id), dn = st.filter(s => s.done).length;
+    return `<li class="gtp"><div class="row between"><b>${esc(tp.t)}</b><span class="mut small">${dn} of ${st.length} done</span></div>
+    <div class="conf" role="group" aria-label="How well do you know ${esc(tp.t)}?">${CONF.map((c, j) => `<button type="button" class="c${j}" data-act="gconf" data-id="${x.id}" data-v="${tp.id}:${j}" aria-pressed="${tp.conf === j}">${c}</button>`).join('')}</div></li>`; };
+  const stepLi = s => `<li class="item${s.done ? ' done' : ''}"><button type="button" class="ck${s.done ? ' on' : ''}" data-act="${s.done ? 'gundo' : 'gdone'}" data-sid="${s.id}" data-id="${x.id}" aria-label="${s.done ? 'Not done yet' : 'Mark done'}">${I.check}</button>
+    <div class="tx"><b>${esc(s.t)}</b><span>${s.done ? 'Done' : PLAN.at[s.id] ? cap(relK(PLAN.at[s.id])) : ''}</span></div><span class="min">${s.min}m</span></li>`;
+  sheet(`<div class="eyebrow">Study guide</div><h2>${esc(x.title)}</h2>
+  <div class="meta" style="margin-bottom:12px">${sj(x.subj)}<span class="pill ex">${TK[x.tk]}</span><span class="due">${dueTxt(x)}</span></div>
+  <div class="bar"><i style="width:${n ? d / n * 100 : 0}%"></i></div><p class="mut small" style="margin-top:8px">${d} of ${n} study sessions done${f > t0 ? `. Studying starts ${relK(f)}.` : '.'}</p>
+  ${x.st === 'open' && x.due <= t0 ? `<div class="note calm"><b class="h">How did it go?</b>${resBtns(x)}</div>` : ''}
+  ${x.st === 'done' ? `<div class="note good"><b class="h">Done: ${RES[x.res] || 'finished'}</b><div class="row"><button type="button" class="btn line" data-act="reopen" data-id="${x.id}">Not done yet</button></div></div>` : ''}
+  ${topics.length ? `<h3>Topics</h3><p class="mut small">Update these as you go. Move one down to “No idea” and Chunk adds more practice on it.</p><ul class="list">${topics.map(tpRow).join('')}</ul>`
+    : `<div class="note calm"><b class="h">No topics yet</b><p>Ask your teacher or check the unit outline, then add the topics so the plan can focus on them.</p></div>`}
+  <h3>Your plan</h3><ul class="list">${x.steps.map(stepLi).join('')}</ul>
+  <h3>How to study</h3><div class="tips">${STUDY_TIPS.map(([h, p]) => `<details><summary>${h}</summary><p>${p}</p></details>`).join('')}</div>
+  <div class="row" style="margin-top:22px"><button type="button" class="btn line" data-act="tedit" data-id="${x.id}">Edit test or topics</button></div>`);
+};
 const openAdd = () => { draft = newDraft(); formSheet(); setTimeout(() => $('#f-title')?.focus(), 60); };
 
 document.addEventListener('click', e => {
@@ -496,16 +648,18 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (draft && t.dataset.f) { draft[t.dataset.f] = t.value; if (t.dataset.f === 'due') { document.querySelectorAll('[data-act=fdue]').forEach(c => c.setAttribute('aria-pressed', c.dataset.v === t.value)); } const p = $('#f-prev'); if (p) p.textContent = previewTxt(draft); }
+  if (draft && t.dataset.f) { draft[t.dataset.f] = t.value; if (t.dataset.f === 'due') { document.querySelectorAll('[data-act=fdue]').forEach(c => c.setAttribute('aria-pressed', c.dataset.v === t.value)); } const p = $('#f-prev'); if (p) p.textContent = draft.kind === 'test' ? testPreview(draft) : previewTxt(draft); }
+  if (draft && t.dataset.ft != null) { draft.topics[+t.dataset.ft].t = t.value; const p = $('#f-prev'); if (p) p.textContent = testPreview(draft); }
   if (draft && t.dataset.fs != null) { draft.steps[+t.dataset.fs].t = t.value; draft.edited = true; }
   if (t.dataset.s === 'name') { S.name = t.value.trim(); save(); }
   if (t.dataset.s === 'subjects') { const l = t.value.split('\n').map(x => x.trim()).filter(Boolean); if (l.length) { S.subjects = [...new Set(l)]; save(); } }
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.dataset?.fs != null) { e.preventDefault(); ACT.fadd(); }
+  if (e.key === 'Enter' && e.target.dataset?.ft != null) { e.preventDefault(); ACT.tadd(); }
   if (e.key === 'Escape') { if ($('#focus').classList.contains('open')) closeTimer(); else if ($('#sheet').classList.contains('open')) closeSheet(); }
 });
-$('#fab').onclick = () => openAdd();
+$('#fab').onclick = () => addSheet();
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (!$('#sheet').classList.contains('open') && !$('#focus').classList.contains('open')) render(); } });
 

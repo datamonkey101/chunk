@@ -42,7 +42,7 @@ p{margin:0 0 10px}
 .tabs svg{width:23px;height:23px}
 .fab{position:fixed;z-index:4;right:max(18px,calc(50vw - 272px),env(safe-area-inset-right,0px));bottom:calc(80px + env(safe-area-inset-bottom,0px));height:56px;padding:0 20px 0 16px;border-radius:18px;border:0;background:var(--ink);color:var(--bg);box-shadow:0 10px 26px -10px var(--shade);display:flex;align-items:center;gap:8px;font-weight:700}
 .fab svg{width:24px;height:24px}
-.fab::after{content:"Homework"}
+.fab::after{content:"Add"}
 .fab:active{transform:scale(.97)}
 /* buttons, chips */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:15px;border:0;background:var(--pri);color:var(--priInk);font-weight:700;font-size:17px;white-space:nowrap}
@@ -173,3 +173,24 @@ textarea.inp{min-height:110px;resize:vertical;font-size:15px}
 @keyframes pop{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
 @media (prefers-reduced-motion:reduce){.fx{display:none}.sheetIn{animation:none}.toast,.ring .fg{transition:none}}
 [hidden]{display:none!important}
+/* tests */
+.pick{display:grid;gap:10px}
+.tkb{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px 16px;color:var(--ink)}
+.tkb b{font-size:17px}.tkb span{font-size:14px;color:var(--mut)}
+.tkb[aria-pressed=true]{border-color:var(--pri);box-shadow:0 0 0 2px var(--pri)}
+.tkb[aria-pressed=true] b{color:var(--pri)}
+.tps{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.tprow{display:flex;gap:4px;align-items:center}
+.tps .inp{min-height:46px;padding:9px 12px;font-size:16px}
+.conf{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--bg);box-shadow:0 0 0 1px var(--line);border-radius:12px;padding:3px;margin-top:6px}
+.conf button{border:0;background:none;border-radius:9px;min-height:36px;font-size:14px;font-weight:700;color:var(--mut)}
+.conf .c0[aria-pressed=true]{background:var(--dueSoft);color:var(--due)}
+.conf .c1[aria-pressed=true]{background:var(--priSoft);color:var(--pri)}
+.conf .c2[aria-pressed=true]{background:var(--okSoft);color:var(--ok)}
+.gtp{display:block;background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:16px;padding:12px 14px}
+.between{justify-content:space-between}
+.tips{display:grid;gap:8px}
+.tips details{background:var(--card);box-shadow:0 0 0 1px var(--line);border-radius:14px;padding:12px 14px}
+.tips summary{font-weight:700;cursor:pointer}
+.tips p{margin:8px 0 0;font-size:15px;color:var(--mut)}
+.note .btn.line{background:var(--card)}
